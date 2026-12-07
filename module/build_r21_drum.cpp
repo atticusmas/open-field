@@ -80,10 +80,17 @@ typedef void (*JsonNumberFn)(void* value, int number);
 // The room of the pick's entry (module/build_r21_drum.s): the firmware's pick as it always was.
 extern "C" u8 op1f_drum_pick_room[] OP1F_NAMED("op1f_drum_pick_room");
 
+#ifdef OP1F_HOST
+#define RD32(a) mock_rd32(a)                           // the PC's stand-ins (tools/tests/host/drum_default_test.cpp)
+#define MASK_OFF(mask) ((mask) = 0u)
+#define MASK_ON(mask) ((void)(mask))
+#define BARRIER() ((void)0)
+#else
 #define RD32(a) (*(volatile u32*)(a))
 #define MASK_OFF(mask) asm volatile("cli %0;" : "=d"(mask) : : "memory")
 #define MASK_ON(mask) asm volatile("sti %0;" : : "d"(mask) : "memory")
 #define BARRIER() asm volatile("" : : : "memory")
+#endif
 #define STOCK_JSON_MEMBER ((JsonMemberFn)0x8c084f74u)
 #define STOCK_JSON_SIZE ((JsonSizeFn)0x8c084c22u)
 #define STOCK_JSON_ELEMENT ((JsonElementFn)0x8c084ee0u)
@@ -101,6 +108,7 @@ extern "C" u8 op1f_drum_pick_room[] OP1F_NAMED("op1f_drum_pick_room");
 #ifndef OP1F_BUILD_R21_DRUM_H
 enum { OP1F_ASK_DRUM_ENGINE = 12 };
 #endif
+enum { DRUM_DEFAULT = 4 };                              // base 59: the head's flag OP1F_DRUM_ENGINE_DEFAULT (module/build_r6e_card.h)
 
 enum : u32 {
     DRUM_TYPES = 0x11904734u,           // a drum slot's engine type, a word a slot (9 the drum sampler)
@@ -139,6 +147,10 @@ static const char REFUSED_NAMES[][16] = {"dbox", "drum", "drums", "sampler", "dr
 extern "C" const unsigned op1f_drum_engine_1 OP1F_NAMED("op1f_drum_engine_1");
 const unsigned op1f_drum_engine_1 = 1;
 
+// Base 59: the mark of a base that offers the default drum engine (OP1F_DRUM_ENGINE_DEFAULT; a constant 1).
+extern "C" const unsigned op1f_drum_default_1 OP1F_NAMED("op1f_drum_default_1");
+const unsigned op1f_drum_default_1 = 1;
+
 #include "build_r3_base.h"                              // R20 (base 42): op1f_cards_2, op1f_cards_lists
 
 // The values unit's pair for the base's member op1f_engine at a drum slot (module/build_r6b_keeps.cpp): as
@@ -159,6 +171,10 @@ enum { WHY_NONE = 0, WHY_TAKEN = 1, WHY_NAME = 2, WHY_LIST = 3, WHY_DBOX = 4, WH
 struct Drum { char name[NAME]; u8 slot, ask; };         // the card's slot, its ask
 static Drum drums[DRUMS];
 static volatile u32 drum_count;                        // the engines registered: 0 before the first catalog read and without any
+static u32 default_engine;                             // base 59: the default drum engine's number in `drums` plus 1, 0 for none
+static u32 default_also;                               // base 59: engines that asked to be the default after the first (a line)
+static u8 default_also_of;                             //   the first of them
+static u32 default_started;                            // base 59: the first frame's look at the sounds the start told nothing of
 static u32 held[CARDS];                                // a bit an ask of each card's slot: a drum engine registered (op1f_drum_holds)
 static_assert(OP1F_ASKS_MOST <= 32, "a card's asks are bits of one word");
 
@@ -287,6 +303,14 @@ static void set_aside(u32 slot, u32 ask, u32 why) {
     s->why = (u8)why;
 }
 
+// Base 59: the default drum engine. The first engine registered (the list's order, each card's asks in theirs) whose
+// head asks for it holds it; a later one is a plain engine, with a line.
+static void note_default(u32 flags, u32 e) {
+    if ((flags & (u32)DRUM_DEFAULT) == 0) return;
+    if (default_engine == 0) default_engine = e + 1u;
+    else if (default_also++ == 0) default_also_of = (u8)e;
+}
+
 // The engines: every ask of this kind whose table is a head, of every card the base uses of level 8 or later, in the
 // list's order and each card's; registered in that order while their names are free and the list has room. The cards
 // unit takes the pages by the same rule (module/build_r6d_cards.cpp, head_of, through op1f_drum_holds).
@@ -322,6 +346,7 @@ static void find_drums(const void* document) {
                 copy_name(drums[n].name, head->name);
                 drums[n].slot = (u8)i;
                 drums[n].ask = (u8)k;
+                note_default(head->flags, n);
                 held[i] |= 1u << k;
                 ++n;
             }
@@ -503,6 +528,10 @@ static void read_member(u32 slot, u32 n) {
     int got = op1f_keeps_drum_engine_get(slot, text, (unsigned)MEMBER_ROOM);
     u32 e = 0;
     int ours = got > 0 && member_engine(text, n, &e);
+    if (!ours && got == OP1F_NO_FILE && default_engine != 0u && default_engine <= n) {   // base 59: a sound that names no engine
+        e = default_engine - 1u;                                                    // rides the default one; nothing is written
+        ours = 1;                                                                   // into the sound (its file stays the kit's)
+    }
     u32 bit = 1u << slot, mask;
     MASK_OFF(mask);
     if (ours && RD32(DRUM_TYPES + 4u * slot) == (u32)DRUM_SAMPLER) {
@@ -563,6 +592,11 @@ static void say_start(u32 n) {
         op1f_log(2, LOG_FILE, 2, "drum: the drum engine of '%s' (its ask %u) is left aside: %s", pack_of(s->slot), (u32)s->ask, why_text(s->why));
     }
     if (aside_more) op1f_log(2, LOG_FILE, 7, "drum: %u more drum engine ask(s) left aside, not said", aside_more);
+    if (default_engine != 0u && default_engine <= n)                                // base 59
+        op1f_log(3, LOG_FILE, 11, "drum: '%s' is the default drum engine: it rides every drum sampler sound that names no engine", drums[default_engine - 1u].name);
+    if (default_also)
+        op1f_log(2, LOG_FILE, 12, "drum: %u more drum engine(s) asked to be the default, from '%s': '%s' is, the first in the list", default_also,
+                 drums[default_also_of].name, drums[default_engine - 1u].name);
 }
 
 extern "C" void op1f_drum_frame() OP1F_NAMED("op1f_drum_frame");
@@ -575,6 +609,21 @@ extern "C" void op1f_drum_frame() {
         say_start(n);
     }
     if (n == 0) return;
+    if (!default_started) {                                                         // base 59: a drum sampler sound the start told
+        default_started = 1;                                                        // nothing of has no values kept, so names no
+        if (default_engine != 0u && default_engine <= n) {                          // engine: it rides the default (one told is
+            u32 mask;                                                               // read back as any, read_member)
+            MASK_OFF(mask);
+            for (u32 s = 0; s < (u32)SLOTS; ++s) {
+                u32 bit = 1u << s;
+                if ((told & bit) == 0 && (rides & bit) == 0 && RD32(DRUM_TYPES + 4u * s) == (u32)DRUM_SAMPLER) {
+                    engine_of[s] = (u8)(default_engine - 1u);
+                    rides |= bit;
+                }
+            }
+            MASK_ON(mask);
+        }
+    }
     u32 g = restored | unknown | looked_up;
     if (g) {
         u32 mask, rs, un, lu;

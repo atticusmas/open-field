@@ -32,11 +32,23 @@ static const Op1fAsk asks[] = {{OP1F_ASK_DRUM_ENGINE, &chop_engine, sizeof chop_
 
 In a recipe, declare the ask as `{"kind": "drum engine", "name": "chop", "shown": "chop_shown"}` (`shown` may be `null`); `tools/pack_build.py card` generates the descriptor table and marker reference automatically.
 
-The descriptor is level 5's 28-byte header: `name` must be 1–15 characters from `a`–`z`, `0`–`9`, space, `-`, and `_`, excluding reserved stock names (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) and any name already present in the drum list; `flags` is `0`; `shown` is your callback or `0`. It references no firmware addresses.
+The descriptor is level 5's 28-byte header: `name` must be 1–15 characters from `a`–`z`, `0`–`9`, space, `-`, and `_`, excluding reserved stock names (`dbox`, `drum`, `drums`, `sampler`, `drum sampler`, `drum_sampler`, `synth`) and any name already present in the drum list; `flags` is `0`, or `OP1F_DRUM_ENGINE_DEFAULT` from base 59 ([below](#the-default-drum-engine-base-59)); `shown` is your callback or `0`. It references no firmware addresses.
 
 **Up to 128 drum engines.** From base 47 the base accepts up to 128 drum engines across all packs (before, one). Each gets its own row in the drum engine list, entries 32 to 159, in load order: packs by filename, then each card's asks in order. The first 128 are registered; the rest are skipped, and those packs load without them. The log has a line for each of the first 16 skipped, then one line counting the rest ([below](#the-lines-the-base-writes)).
 
 A card may request several drum engines, each with its own name. The pack tool rejects two with the same name on one card. A name already in the list (a stock engine, or an earlier pack's drum engine) is skipped with a log message. Only request this ask if your pack needs it.
+
+## The default drum engine (base 59)
+
+A drum engine may ask to be the **default**: `OP1F_DRUM_ENGINE_DEFAULT` (`4`) in its head's `flags`, or `"default": true` in the recipe's ask. It then rides every drum sound that plays the drum sampler and names no engine in its file: whenever such a sound is loaded, and at start, it rides the default engine as if the owner had picked it, with the engine's page on T1.
+
+- **Nothing is written into the sound.** Its file stays the kit's. Without the pack, or on another unit, it plays the drum sampler as before.
+- **A sound that names an engine keeps it.** A sound saved with an engine (picked in the list) rides that engine. If that engine is not installed, the sound rides none and plays its kit; the default does not take it.
+- **Picking still works.** Picking another engine or `dbox` in the list works as before. Picking a kit ends the ride, and when that kit loads, the sound rides the default again, since it names no engine.
+- **One holder.** The first registered engine that asks (load order: packs by filename, then each card's asks) holds the default. A later one is a plain engine, and the log says so.
+- **Mark.** A base before 59 reads the flag as nothing, so there the engine is a plain one. A pack that needs the default (not just prefers it) references `op1f_drum_default_1` so older bases skip it.
+
+It suits a pack that stands in for the drum sampler itself. A pack whose engine plays only its own sounds does not ask for it: the owner picks it in the list, and the sound remembers it.
 
 ## Beside the other pages
 
@@ -54,6 +66,8 @@ A pack with a drum engine ask references `op1f_drum_engine_1` (constant `1`) so 
 | `drum: <k> more ride the drum sampler, entries <a> to <b> of the drum's engine list, from '<x>' to '<y>': not said one by one` | Summary line for the other registered drum engines |
 | `drum: the drum engine of '<pack>' (its ask <n>) is left aside: <why>` | Registration skipped: invalid or conflicting name, the base already holds 128 pack drum engines, or the catalog is missing its drum engine list or `dbox` entry (one line each for the first 16) |
 | `drum: <k> more drum engine ask(s) left aside, not said` | Summary line for the other skipped asks |
+| `drum: '<name>' is the default drum engine: it rides every drum sampler sound that names no engine` | Base 59: the default drum engine (once per boot) |
+| `drum: <k> more drum engine(s) asked to be the default, from '<x>': '<name>' is, the first in the list` | Base 59: later engines that asked to be the default are plain engines |
 | `drum: '<name>' picked on drum <n>, which plays another engine: pick the drum sampler there first` | Selected on a slot running `dbox`; nothing changed |
 | `drum: drum <n> rides '<name>'` | Drum slot is now riding your engine (via selection or preset load) |
 | `drum: drum <n> plays the drum sampler's own page again` | Ride ended on that drum slot |

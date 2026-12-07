@@ -471,6 +471,11 @@ STOCK_DRUM_ENGINES = ("dbox", "drum", "drums", "sampler", "drum sampler", "drum_
 KIND_WORDS_6[DRUM_PAGE] = "drum engine"
 TABLE_BYTES_6[DRUM_PAGE] = 28
 ASK_KEYS_6[DRUM_PAGE] = ("kind", "name", "shown")
+# since base 59 (module/build_r6e_card.h, "Base 59: the default drum engine"): "default": true sets the head's flag
+# OP1F_DRUM_ENGINE_DEFAULT: the engine rides every drum sampler sound that names no engine. No mark: a base before 59
+# reads the flag as nothing and the engine is a plain one there (a pack that needs it names op1f_drum_default_1).
+DRUM_DEFAULT = 4
+ASK_KEYS_6[DRUM_PAGE] = ASK_KEYS_6[DRUM_PAGE] + ("default",)
 ASK_ADDRESSES_6[DRUM_PAGE] = (("shown", 24),)
 # since base 47 (module/build_r6e_card.h, "Base 47: an LFO layer's wave"): an LFO layer may carry a wave
 # ({"kind": "lfo", ..., "wave": a function's symbol, "cycles": its cost a call}; both or neither), a function the base
@@ -1828,7 +1833,9 @@ def drum_page_of_card(number, ask, earlier):
         raise ValueError("%s: the base takes %d drum engines of packs already; it sets this one aside" % (said, DRUM_ENGINES_MOST))
     if not a_symbol(ask.get("shown")):
         raise ValueError("%s: its shown is the symbol of a function of the pack, or null: %r" % (said, ask["shown"]))
-    return DRUM_PAGE, name, 0, {"shown": ask.get("shown")}, {}
+    if not isinstance(ask.get("default", False), bool):
+        raise ValueError("%s: its default is true or false, not %r" % (said, ask["default"]))
+    return DRUM_PAGE, name, DRUM_DEFAULT if ask.get("default", False) else 0, {"shown": ask.get("shown")}, {}
 
 
 def has_drum_page(asks):
@@ -2018,7 +2025,7 @@ def ask_words(what, name, flags, functions, extra=None):
         said += ", %d sound(s)" % len(extra["sounds"]) + (": " + " ".join(n for n, _t in extra["sounds"]) if extra["sounds"] else "")
         return said + "".join(", " + key for key in ("reset", "shown") if functions.get(key))
     if what == DRUM_PAGE:                                   # since base 43: "drum engine 'chop', rides the drum sampler, shown"
-        return "drum engine '%s', rides the drum sampler" % name + (", shown" if functions.get("shown") else "")
+        return "drum engine '%s', rides the drum sampler" % name + (", the default" if flags & DRUM_DEFAULT else "") + (", shown" if functions.get("shown") else "")
     if what == LFO:                                         # since R11 (base 35): "lfo layer 'ufo', the synth's and the drum's, shown"
         return ("lfo layer '%s', the synth's%s" % (name, " and the drum's" if flags & LFO_DRUM else "") + (", shown" if functions.get("shown") else "")
                 + (", a wave of %d cycles" % extra["cycles"] if extra and "cycles" in extra else ""))     # since base 47
@@ -2647,7 +2654,7 @@ def drum_page_table(fields, body, size, what, earlier):
         wrong = "its name is not in order"
     elif name in STOCK_DRUM_ENGINES:
         wrong = "its name is one the drum's engine list already shows"
-    elif flags:
+    elif flags & ~DRUM_DEFAULT:
         wrong = "it has a flag this base does not know"
     elif any(o[0] == DRUM_PAGE and o[3] is not None and o[4] is None and o[3][1] == name for o in earlier):     # since base 47: several a card
         wrong = "its name is one the drum's engine list already shows"

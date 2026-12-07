@@ -2045,7 +2045,8 @@ enum { OP1F_DRUM_ENGINES_MOST = 128 };
 // A drum engine: what its ask points at; its `bytes` 28 at base 43 (a later base may read more).
 //   head  level 5's head: `name` is the engine's name in the drum's engine list and in the sound's file, and what the
 //         base's blank page shows until the pack gives a document (1 to 15 characters of a-z, 0-9, space, - and _;
-//         never one of the unit's own: dbox, drum, drums, sampler, drum sampler, drum_sampler, synth); `flags` 0;
+//         never one of the unit's own: dbox, drum, drums, sampler, drum sampler, drum_sampler, synth); `flags` 0 (base 59: or
+//         OP1F_DRUM_ENGINE_DEFAULT, below);
 //         `shown(where, how)` is told when the page comes on the screen and goes: `where` the drum sound's place
 //         (OP1F_PLACE_DRUM + slot, 8 to 15), `how` OP1F_SHOWN_UP, and 0 when the page leaves the screen. Another drum
 //         sound that rides the engine, picked while the page is up, is told with its own `where`
@@ -2535,5 +2536,18 @@ extern "C" int op1f_sound_busy(int kind, int slot) OP1F_NAMED("op1f_sound_busy")
 // The mark of a base that offers op1f_sound_set_save, op1f_sound_give, op1f_sound_set_load, op1f_sound_busy and names
 // with a sub folder (a constant 1).
 extern "C" const unsigned op1f_sounds_2 OP1F_NAMED("op1f_sounds_2");
+
+// Base 59: the default drum engine. A drum engine (base 43) whose head's `flags` hold OP1F_DRUM_ENGINE_DEFAULT asks to
+// ride every drum sound that plays the drum sampler and names no engine in its file (no op1f_engine): at the start
+// and whenever a sound is loaded, one that names none rides it as if it had been picked, its page on T1, but nothing is written into
+// the sound, so its file stays the kit's and another unit, or this one without the pack, plays it as before. A sound
+// that names an engine (picked in the list, saved so) rides that one or, when that engine is not there, the drum
+// sampler alone, as before. One engine holds it: the first registered that asks (the list's order, each card's asks in
+// theirs); a later one is a plain engine, with a line. A base before 59 reads the flag as nothing (the engine is a
+// plain one there); a pack that needs the default, not just likes it, names the mark op1f_drum_default_1.
+enum { OP1F_DRUM_ENGINE_DEFAULT = 4 };
+
+// The mark of a base that offers the default drum engine (a constant 1).
+extern "C" const unsigned op1f_drum_default_1 OP1F_NAMED("op1f_drum_default_1");
 
 #endif

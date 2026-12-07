@@ -160,6 +160,7 @@
     "op1f_sound_set_load",
     "op1f_sound_busy",
     "op1f_sounds_2",
+    "op1f_drum_default_1",
     "op1f_tape_view",
     "op1f_tape_view_say",
     "op1f_tape_view_column",
